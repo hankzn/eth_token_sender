@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>钱包连接 & ETH/ERC20 转账（单次/批量）</title>
+  <style>
+    :root{--bg:#0b0c10;--panel:#14161a;--accent:#6ee7b7;--muted:#9aa0a6;--err:#ff6b6b;--warn:#fbbf24}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:#eaeaea;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial}
+    h1,h2{margin:8px 0 12px}
+    .wrap{max-width:1100px;margin:24px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .full{grid-column:1 / -1}
+    .card{background:var(--panel);border:1px solid #2a2e35;border-radius:14px;padding:14px}
+    label{font-size:12px;color:var(--muted);display:block;margin:6px 0}
+    input,select,textarea,button{width:100%;background:#0f1115;border:1px solid #2a2e35;color:#eaeaea;border-radius:10px;padding:10px;font-size:14px}
+    textarea{min-height:110px}
+    .row{display:flex;gap:8px}
+    .row> *{flex:1}
+    .btn{cursor:pointer}
+    .btn[disabled]{opacity:.6;cursor:not-allowed}
+    .ok{color:var(--accent)}
+    .err{color:var(--err)}
+    .muted{color:var(--muted)}
+    .warn{color:var(--warn)}
+    .pill{display:inline-block;border:1px solid #333;padding:4px 8px;border-radius:999px;font-size:12px;margin-right:6px}
+    pre{background:#0f1115;border:1px solid #2a2e35;border-radius:10px;padding:10px;overflow:auto;max-height:240px}
+    .tabbar{display:flex;gap:8px;margin-bottom:8px}
+    .tabbar button{flex:1}
+    .tabbar .active{border-color:var(--accent)}
+    .lock-banner{border:1px dashed var(--warn);padding:8px;border-radius:10px;margin:8px 0}
+    .kvs{display:grid;grid-template-columns:130px 1fr;gap:6px;font-size:13px}
+    .kvs div{padding:6px 8px;background:#0f1115;border:1px solid #2a2e35;border-radius:8px}
+    .small{font-size:12px}
+    .right{float:right}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>钱包连接 & 转账工具 <span class="pill">EIP‑1193</span><span class="pill">无第三方依赖</span></h1>
+
+    <div class="grid">
+      <section class="card">
+        <h2>① 网络与钱包</h2>
+        <div class="row">
+          <div>
+            <label>网络（主网/测试网）</label>
+            <select id="chainSelect">
+              <option value="mainnet">Ethereum Mainnet</option>
+              <option value="sepolia">Sepolia Testnet</option>
+              <option value="holesky">Holesky Testnet</option>
+            </select>
+          </div>
+          <div class="row" style="align-items:end">
+            <button id="btnSwitch" class="btn">切换/添加网络</button>
+            <button id="btnConnect" class="btn">连接钱包</button>
+            <button id="btnDisconnect" class="btn">断开（清本页状态）</button>
+          </div>
+        </div>
+        <div class="kvs" style="margin-top:8px">
+          <div>账户</div><div id="kvAccount" class="muted">—</div>
+          <div>链 ID</div><div id="kvChainId" class="muted">—</div>
+          <div>钱包提供者</div><div id="kvProvider" class="muted">—</div>
+        </div>
+        <div class="small muted" style="margin-top:6px">提示：本页不会托管/记录你的私钥与签名；所有交易均由钱包弹窗确认。</div>
+      </section>
+
+      <section class="card">
+        <h2>② 地址工具</h2>
+        <div class="row">
+          <input id="addrCheck" placeholder="输入要检测的地址 0x..." />
+          <button id="btnCheckContract" class="btn">检测是否合约地址</button>
+        </div>
+        <div id="addrResult" class="muted" style="margin-top:8px">—</div>
+      </section>
+
+      <section class="card full">
+        <h2>③ 转账（单次 / 批量）</h2>
+        <div class="tabbar">
+          <button id="tabSingle" class="active btn">单次转账</button>
+          <button id="tabBatch" class="btn">批量转账</button>
+        </div>
+
+        <!-- 单次转账 -->
+        <div id="panelSingle">
+          <div class="row">
+            <div>
+              <label>资产类型</label>
+              <select id="singleAsset">
+                <option value="ETH">ETH</option>
+                <option value="ERC20">ERC‑20 代币</option>
+              </select>
+            </div>
+            <div id="singleTokenBox" class="hidden">
+              <label>代币合约地址（仅 ERC‑20）</label>
+              <input id="singleToken" placeholder="ERC‑20 合约地址 0x..." />
+              <div class="row" style="margin-top:6px">
+                <button id="btnReadTokenMeta" class="btn">读取代币信息（symbol/decimals）</button>
+                <div id="tokenMeta" class="muted" style="padding:10px"></div>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <input id="singleTo" placeholder="收款地址 0x..." />
+            <input id="singleAmt" placeholder="金额（ETH 或 代币数量）" />
+          </div>
+          <div id="dataBox" style="margin-top:8px">
+            <label>data（可选，若为 UTF‑8 文本会自动转 0x 十六进制；仅 ETH 原生转账时使用）</label>
+            <input id="singleData" placeholder="如需备注，可填：hello 或 0x68656c6c6f" />
+          </div>
+
+          <div class="row" style="margin-top:8px">
+            <button id="btnLockSingle" class="btn warn">确认并锁定 收款地址 + 金额</button>
+            <button id="btnPreviewSingle" class="btn">预览交易参数</button>
+            <button id="btnSendSingle" class="btn">发送</button>
+          </div>
+          <div id="lockInfoSingle" class="lock-banner hidden">已锁定。本页内任何操作都不能修改 <b>收款地址/金额</b>；如需更改请刷新页面。</div>
+        </div>
+
+        <!-- 批量转账 -->
+        <div id="panelBatch" class="hidden">
+          <div class="row">
+            <div>
+              <label>资产类型</label>
+              <select id="batchAsset">
+                <option value="ETH">ETH</option>
+                <option value="ERC20">ERC‑20 代币</option>
+              </select>
+            </div>
+            <div id="batchTokenBox" class="hidden">
+              <label>代币合约地址（仅 ERC‑20）</label>
+              <input id="batchToken" placeholder="ERC‑20 合约地址 0x..." />
+              <div class="row" style="margin-top:6px">
+                <button id="btnReadTokenMeta2" class="btn">读取代币信息</button>
+                <div id="tokenMeta2" class="muted" style="padding:10px"></div>
+              </div>
+            </div>
+          </div>
+          <label style="margin-top:8px">批量明细（每行 1 笔，格式：<code>地址,金额</code> 或 <code>地址 空格 金额</code>）</label>
+          <textarea id="batchText" placeholder="0xAbc...,1.23\n0xDef...,0.5"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button id="btnParseBatch" class="btn">解析明细</button>
+            <button id="btnLockBatch" class="btn warn">确认并锁定 收款地址 + 金额</button>
+            <button id="btnPreviewBatch" class="btn">预览交易参数</button>
+            <button id="btnSendBatch" class="btn">批量发送（逐笔弹窗）</button>
+          </div>
+          <div id="lockInfoBatch" class="lock-banner hidden">已锁定。本页内任何操作都不能修改 <b>收款地址/金额</b>；如需更改请刷新页面。</div>
+          <div id="batchParsed" class="muted" style="margin-top:8px">— 未解析 —</div>
+        </div>
+      </section>
+
+      <section class="card full">
+        <h2>④ 交易参数 & 日志</h2>
+        <pre id="paramsOut">—</pre>
+        <pre id="log">—</pre>
+      </section>
+    </div>
+  </div>
+
+  <script>
+  // ========== 基础工具 ========== //
+  const Utils = (()=>{
+    const toHex = (bytes)=>'0x'+[...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const utf8ToHex = (s)=>toHex(new TextEncoder().encode(s));
+    const isHex = (s)=>/^0x[0-9a-fA-F]*$/.test(s);
+    const isAddr = (s)=>/^0x[0-9a-fA-F]{40}$/.test(s);
+
+    function parseUnits(str, decimals){
+      // Parse decimal string to BigInt with given decimals (no libs)
+      if(typeof str !== 'string') str = String(str);
+      str = str.trim();
+      if(!/^\d*(?:\.\d*)?$/.test(str)) throw new Error('金额格式错误');
+      const [intPart, fracPartRaw=''] = str.split('.');
+      const fracPart = (fracPartRaw + '0'.repeat(decimals)).slice(0, decimals);
+      const full = (intPart||'0') + (fracPart? fracPart : '');
+      if(!/^\d+$/.test(full)) throw new Error('金额格式错误');
+      return BigInt(full.replace(/^0+/, '') || '0');
+    }
+    function formatUnits(bi, decimals){
+      const s = bi.toString().padStart(decimals+1,'0');
+      const i = s.length - decimals;
+      return s.slice(0,i) + (decimals?'.':'') + s.slice(i).replace(/0+$/,'').replace(/\.$/,'');
+    }
+
+    function encodeAbiUint256(bi){
+      const hex = bi.toString(16);
+      return '0'.repeat(64 - hex.length) + hex;
+    }
+    function encodeAbiAddress(addr){
+      return '0'.repeat(24) + addr.replace(/^0x/,'').toLowerCase();
+    }
+    function hexConcat(parts){
+      return '0x' + parts.map(p=>p.replace(/^0x/,'')).join('');
+    }
+
+    return {utf8ToHex,isHex,isAddr,parseUnits,formatUnits,encodeAbiUint256,encodeAbiAddress,hexConcat};
+  })();
+
+  // ========== 钱包 / 网络 ========== //
+  const Wallet = (()=>{
+    let provider = null;
+    let account = null;
+    let chainId = null;
+
+    const CHAIN_PRESETS = {
+      mainnet: { chainId:'0x1', chainName:'Ethereum Mainnet' },
+      sepolia: { chainId:'0xaa36a7', chainName:'Sepolia', rpcUrls:['https://rpc.sepolia.org'], nativeCurrency:{name:'Sepolia Ether',symbol:'ETH',decimals:18}, blockExplorerUrls:['https://sepolia.etherscan.io'] },
+      holesky: { chainId:'0x4268', chainName:'Holesky', rpcUrls:['https://ethereum-holesky.publicnode.com'], nativeCurrency:{name:'Holesky Ether',symbol:'ETH',decimals:18}, blockExplorerUrls:['https://holesky.etherscan.io'] }
+    };
+
+    function ready(){
+      provider = window.ethereum || null;
+      return !!provider;
+    }
+    async function connect(){
+      if(!ready()) throw new Error('未检测到 EIP‑1193 钱包。请安装 MetaMask / Rabby 等。');
+      const accs = await provider.request({method:'eth_requestAccounts'});
+      account = accs[0] || null;
+      chainId = await provider.request({method:'eth_chainId'});
+      bindEvents();
+      return {account,chainId};
+    }
+    function disconnect(){
+      // 无标准“断开”API：清理本页状态即可
+      account = null; chainId = null;
+      return true;
+    }
+    function get(){ return {provider,account,chainId}; }
+
+    function bindEvents(){
+      if(!provider || provider._bound) return;
+      provider._bound = true;
+      provider.on?.('accountsChanged',(a)=>{ account = a[0]||null; renderMeta(); });
+      provider.on?.('chainChanged',(cid)=>{ chainId = cid; renderMeta(); });
+    }
+
+    async function switchOrAdd(targetKey){
+      if(!ready()) throw new Error('无钱包');
+      const preset = CHAIN_PRESETS[targetKey];
+      if(!preset) throw new Error('未知网络');
+      try{
+        await provider.request({method:'wallet_switchEthereumChain', params:[{chainId:preset.chainId}]});
+      }catch(e){
+        if(e?.code === 4902){
+          await provider.request({method:'wallet_addEthereumChain', params:[preset]});
+        }else{ throw e; }
+      }
+      chainId = await provider.request({method:'eth_chainId'});
+      return chainId;
+    }
+
+    async function getCode(addr){
+      if(!ready()) throw new Error('无钱包');
+      return await provider.request({method:'eth_getCode', params:[addr, 'latest']});
+    }
+
+    async function estimateGas(tx){
+      return await provider.request({method:'eth_estimateGas', params:[tx]});
+    }
+    async function sendTransaction(tx){
+      return await provider.request({method:'eth_sendTransaction', params:[tx]});
+    }
+    async function call(tx){
+      return await provider.request({method:'eth_call', params:[tx, 'latest']});
+    }
+
+    return {ready,connect,disconnect,get,switchOrAdd,getCode,estimateGas,sendTransaction,call,CHAIN_PRESETS};
+  })();
+
+  // ========== ERC-20 工具 ========== //
+  const ERC20 = (()=>{
+    // function selectors
+    const SEL = {
+      transfer: '0xa9059cbb',         // transfer(address,uint256)
+      decimals: '0x313ce567',         // decimals()
+      symbol:   '0x95d89b41',         // symbol()
+      balanceOf:'0x70a08231'          // balanceOf(address)
+    };
+    async function readDecimals(token){
+      const {account,chainId} = Wallet.get();
+      const data = SEL.decimals;
+      const out = await Wallet.call({to: token, from: account, data});
+      // decimals is uint8 within 32 bytes
+      const valueHex = out.replace(/^0x/, '');
+      return parseInt(valueHex.slice(-64),16);
+    }
+    async function readSymbol(token){
+      const {account} = Wallet.get();
+      const out = await Wallet.call({to: token, from: account, data: SEL.symbol});
+      // symbol may be bytes32 or string; try decode ASCII, strip zeros
+      const hex = out.replace(/^0x/,'');
+      let bytes = [];
+      for(let i=0;i<hex.length;i+=2) bytes.push(parseInt(hex.slice(i,i+2),16));
+      let s = new TextDecoder().decode(new Uint8Array(bytes)).replace(/\u0000+$/,'').trim();
+      // If string via ABI dynamic, try parse last 32 as length
+      if(!s || /[^\x20-\x7e]/.test(s)){
+        // attempt dynamic string decoding
+        try{
+          const offset = parseInt(hex.slice(0,64),16)*2; // bytes offset in nibbles
+          const len = parseInt(hex.slice(offset, offset+64),16);
+          const dataStart = offset+64;
+          const dataHex = hex.slice(dataStart, dataStart + len*2);
+          const arr = dataHex.match(/.{1,2}/g)?.map(h=>parseInt(h,16))||[];
+          s = new TextDecoder().decode(new Uint8Array(arr));
+        }catch{ /* ignore */ }
+      }
+      return s || 'TOKEN';
+    }
+    function encodeTransfer({to, amount}){
+      return Utils.hexConcat([
+        SEL.transfer,
+        '0x'+Utils.encodeAbiAddress(to),
+        '0x'+Utils.encodeAbiUint256(amount)
+      ]);
+    }
+    return {readDecimals,readSymbol,encodeTransfer};
+  })();
+
+  // ========== 业务逻辑 ========== //
+  const State = {
+    locked:false,
+    lockedPairs:null,  // [{to, amountRaw (string), amountBI (BigInt)}]
+    lockedAsset:null,  // 'ETH' | 'ERC20'
+    lockedToken:null,  // token address if ERC20
+    tokenMeta:{}       // {decimals, symbol}
+  };
+
+  function guardMutable(){
+    if(State.locked){ throw new Error('已锁定，不能修改收款地址/金额'); }
+  }
+
+  // UI 获取元素
+  const el = id=>document.getElementById(id);
+  const $ = {
+    chainSelect: el('chainSelect'),
+    btnSwitch: el('btnSwitch'), btnConnect: el('btnConnect'), btnDisconnect: el('btnDisconnect'),
+    kvAccount: el('kvAccount'), kvChainId: el('kvChainId'), kvProvider: el('kvProvider'),
+    addrCheck: el('addrCheck'), btnCheckContract: el('btnCheckContract'), addrResult: el('addrResult'),
+    // tabs
+    tabSingle: el('tabSingle'), tabBatch: el('tabBatch'), panelSingle: el('panelSingle'), panelBatch: el('panelBatch'),
+    // single
+    singleAsset: el('singleAsset'), singleTokenBox: el('singleTokenBox'), singleToken: el('singleToken'), tokenMeta: el('tokenMeta'),
+    btnReadTokenMeta: el('btnReadTokenMeta'),
+    singleTo: el('singleTo'), singleAmt: el('singleAmt'), singleData: el('singleData'), dataBox: el('dataBox'),
+    btnLockSingle: el('btnLockSingle'), lockInfoSingle: el('lockInfoSingle'),
+    btnPreviewSingle: el('btnPreviewSingle'), btnSendSingle: el('btnSendSingle'),
+    // batch
+    batchAsset: el('batchAsset'), batchTokenBox: el('batchTokenBox'), batchToken: el('batchToken'), tokenMeta2: el('tokenMeta2'),
+    btnReadTokenMeta2: el('btnReadTokenMeta2'),
+    batchText: el('batchText'), btnParseBatch: el('btnParseBatch'), batchParsed: el('batchParsed'),
+    btnLockBatch: el('btnLockBatch'), lockInfoBatch: el('lockInfoBatch'),
+    btnPreviewBatch: el('btnPreviewBatch'), btnSendBatch: el('btnSendBatch'),
+    // out
+    paramsOut: el('paramsOut'), log: el('log')
+  };
+
+  function setLog(msg, type='info'){
+    const ts = new Date().toLocaleString();
+    const line = `[${ts}] ${msg}`;
+    const cur = $.log.textContent === '—' ? '' : $.log.textContent + '\n';
+    $.log.textContent = cur + line;
+  }
+  function showParams(obj){
+    $.paramsOut.textContent = JSON.stringify(obj, (k,v)=>typeof v==='bigint'? v.toString() : v, 2);
+  }
+
+  function renderMeta(){
+    const {provider,account,chainId} = Wallet.get();
+    $.kvProvider.textContent = provider? (provider.isMetaMask? 'MetaMask' : provider.isRabby? 'Rabby' : 'EIP‑1193 钱包') : '—';
+    $.kvAccount.textContent = account || '—';
+    $.kvChainId.textContent = chainId || '—';
+  }
+
+  // 切换主网/测试网
+  $.btnSwitch.addEventListener('click', async ()=>{
+    try{
+      const key = $.chainSelect.value;
+      await Wallet.switchOrAdd(key);
+      renderMeta(); setLog(`已切换网络：${key}`);
+    }catch(e){ setLog('切换失败：'+(e.message||e),'err'); alert(e.message||e); }
+  });
+
+  // 连接/断开
+  $.btnConnect.addEventListener('click', async ()=>{
+    try{ await Wallet.connect(); renderMeta(); setLog('已连接钱包'); }
+    catch(e){ setLog('连接失败：'+(e.message||e),'err'); alert(e.message||e); }
+  });
+  $.btnDisconnect.addEventListener('click', ()=>{
+    Wallet.disconnect(); renderMeta(); setLog('已清理页面状态');
+  });
+
+  // 地址检测
+  $.btnCheckContract.addEventListener('click', async ()=>{
+    try{
+      const addr = $.addrCheck.value.trim();
+      if(!Utils.isAddr(addr)) throw new Error('地址格式错误');
+      const code = await Wallet.getCode(addr);
+      const isContract = code && code !== '0x';
+      $.addrResult.innerHTML = isContract? `<span class="ok">合约地址</span>` : `<span class="muted">EOA 普通地址</span>`;
+    }catch(e){ $.addrResult.innerHTML = `<span class="err">失败：${e.message||e}</span>`; }
+  });
+
+  // Tab 切换
+  function activateTab(which){
+    const isSingle = which==='single';
+    $.tabSingle.classList.toggle('active', isSingle);
+    $.tabBatch.classList.toggle('active', !isSingle);
+    $.panelSingle.classList.toggle('hidden', !isSingle);
+    $.panelBatch.classList.toggle('hidden', isSingle);
+  }
+  $.tabSingle.onclick = ()=>activateTab('single');
+  $.tabBatch.onclick = ()=>activateTab('batch');
+
+  // 资产类型切换（单次）
+  $.singleAsset.addEventListener('change', ()=>{
+    const isToken = $.singleAsset.value==='ERC20';
+    $.singleTokenBox.classList.toggle('hidden', !isToken);
+    $.dataBox.classList.toggle('hidden', isToken); // token 转账不使用 data
+  });
+
+  // 资产类型切换（批量）
+  $.batchAsset.addEventListener('change', ()=>{
+    const isToken = $.batchAsset.value==='ERC20';
+    $.batchTokenBox.classList.toggle('hidden', !isToken);
+  });
+
+  // 读取代币信息（单次）
+  async function readTokenMetaUI(tokenInput, metaDiv){
+    try{
+      const token = tokenInput.value.trim();
+      if(!Utils.isAddr(token)) throw new Error('代币合约地址错误');
+      const decimals = await ERC20.readDecimals(token);
+      const symbol = await ERC20.readSymbol(token);
+      State.tokenMeta = {decimals, symbol};
+      metaDiv.textContent = `symbol=${symbol}, decimals=${decimals}`;
+      setLog(`读取代币信息：${symbol}/${decimals}`);
+    }catch(e){ metaDiv.innerHTML = `<span class='err'>失败：${e.message||e}</span>`; }
+  }
+  $.btnReadTokenMeta.onclick = ()=>readTokenMetaUI($.singleToken,$.tokenMeta);
+  $.btnReadTokenMeta2.onclick = ()=>readTokenMetaUI($.batchToken,$.tokenMeta2);
+
+  // 锁定（单次）
+  $.btnLockSingle.addEventListener('click', ()=>{
+    try{
+      if(State.locked) throw new Error('已锁定');
+      const asset = $.singleAsset.value;
+      let token=null, dec=18, sym='ETH';
+      if(asset==='ERC20'){
+        token = $.singleToken.value.trim();
+        if(!Utils.isAddr(token)) throw new Error('代币合约地址错误');
+        if(!State.tokenMeta.decimals) throw new Error('请先“读取代币信息”');
+        dec = State.tokenMeta.decimals; sym = State.tokenMeta.symbol||'TOKEN';
+      }
+      const to = $.singleTo.value.trim();
+      const amtStr = $.singleAmt.value.trim();
+      if(!Utils.isAddr(to)) throw new Error('收款地址格式错误');
+      if(!amtStr) throw new Error('金额必填');
+      const amtBI = Utils.parseUnits(amtStr, dec);
+      State.locked = true;
+      State.lockedAsset = asset;
+      State.lockedToken = token;
+      State.lockedPairs = [{to, amountRaw:amtStr, amountBI:amtBI, decimals:dec, symbol:sym}];
+      // 禁用输入
+      [$.singleAsset,$.singleToken,$.singleTo,$.singleAmt,$.singleData,$.btnReadTokenMeta].forEach(x=>x.disabled=true);
+      $.lockInfoSingle.classList.remove('hidden');
+      setLog('已锁定（单次）');
+    }catch(e){ alert(e.message||e); }
+  });
+
+  // 预览（单次）
+  $.btnPreviewSingle.addEventListener('click', ()=>{
+    try{
+      const {account,chainId} = Wallet.get();
+      if(!account) throw new Error('请先连接钱包');
+      const isToken = State.locked? (State.lockedAsset==='ERC20') : ($.singleAsset.value==='ERC20');
+      let params;
+      if(State.locked){
+        const {to, amountBI} = State.lockedPairs[0];
+        if(isToken){
+          const token = State.lockedToken;
+          const data = ERC20.encodeTransfer({to, amount:amountBI});
+          params = [{ from:account, to: token, value:'0x0', data }];
+        }else{
+          const value = '0x'+State.lockedPairs[0].amountBI.toString(16);
+          let data = $.singleData.value.trim();
+          if(data && !Utils.isHex(data)) data = Utils.utf8ToHex(data);
+          params = [{ from:account, to, value, data: data||'0x' }];
+        }
+      }else{
+        // 未锁定也可预览（但不允许修改锁定项）
+        const to = $.singleTo.value.trim();
+        if(!Utils.isAddr(to)) throw new Error('地址格式错误');
+        if(isToken){
+          const token = $.singleToken.value.trim();
+          if(!Utils.isAddr(token)) throw new Error('代币合约地址错误');
+          if(!State.tokenMeta.decimals) throw new Error('请先“读取代币信息”');
+          const amtBI = Utils.parseUnits($.singleAmt.value.trim(), State.tokenMeta.decimals);
+          const data = ERC20.encodeTransfer({to, amount:amtBI});
+          params = [{ from:account, to: token, value:'0x0', data }];
+        }else{
+          const amtBI = Utils.parseUnits($.singleAmt.value.trim(), 18);
+          let data = $.singleData.value.trim();
+          if(data && !Utils.isHex(data)) data = Utils.utf8ToHex(data);
+          params = [{ from:account, to, value:'0x'+amtBI.toString(16), data: data||'0x' }];
+        }
+      }
+      showParams(params);
+    }catch(e){ alert(e.message||e); }
+  });
+
+  // 发送（单次）
+  $.btnSendSingle.addEventListener('click', async ()=>{
+    try{
+      const {account} = Wallet.get();
+      if(!account) throw new Error('请先连接钱包');
+      if(State.locked){
+        const {to, amountBI} = State.lockedPairs[0];
+        const isToken = State.lockedAsset==='ERC20';
+        let tx;
+        if(isToken){
+          const data = ERC20.encodeTransfer({to, amount:amountBI});
+          tx = { from:account, to: State.lockedToken, value:'0x0', data };
+        }else{
+          let data = $.singleData.value.trim();
+          if(data && !Utils.isHex(data)) data = Utils.utf8ToHex(data);
+          tx = { from:account, to, value:'0x'+amountBI.toString(16), data: data||'0x' };
+        }
+        showParams([tx]);
+        const hash = await Wallet.sendTransaction(tx);
+        setLog('已提交：'+hash);
+      }else{
+        throw new Error('请先“确认并锁定 收款地址 + 金额”');
+      }
+    }catch(e){ alert(e.message||e); setLog('发送失败：'+(e.message||e)); }
+  });
+
+  // 解析批量
+  function parseBatchText(){
+    const lines = $.batchText.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+    const rows = [];
+    for(const line of lines){
+      const [a,b] = line.split(/[\s,]+/);
+      if(!a || !b) throw new Error('行格式错误：'+line);
+      if(!Utils.isAddr(a)) throw new Error('地址格式错误：'+a);
+      rows.push({to:a, amtRaw:b});
+    }
+    return rows;
+  }
+  $.btnParseBatch.addEventListener('click', ()=>{
+    try{
+      guardMutable();
+      const rows = parseBatchText();
+      $.batchParsed.innerHTML = rows.map((r,i)=>`${i+1}. ${r.to}  |  ${r.amtRaw}`).join('\n');
+      setLog(`已解析 ${rows.length} 笔`);
+    }catch(e){ alert(e.message||e); }
+  });
+
+  // 锁定（批量）
+  $.btnLockBatch.addEventListener('click', ()=>{
+    try{
+      if(State.locked) throw new Error('已锁定');
+      const asset = $.batchAsset.value;
+      let token=null, dec=18, sym='ETH';
+      if(asset==='ERC20'){
+        token = $.batchToken.value.trim();
+        if(!Utils.isAddr(token)) throw new Error('代币合约地址错误');
+        if(!State.tokenMeta.decimals) throw new Error('请先“读取代币信息”');
+        dec = State.tokenMeta.decimals; sym = State.tokenMeta.symbol||'TOKEN';
+      }
+      const rows = parseBatchText();
+      const pairs = rows.map(r=>({
+        to:r.to,
+        amountRaw:r.amtRaw,
+        amountBI: Utils.parseUnits(r.amtRaw, dec),
+        decimals: dec,
+        symbol: sym
+      }));
+      State.locked = true;
+      State.lockedAsset = asset; State.lockedToken = token; State.lockedPairs = pairs;
+      [$.batchAsset,$.batchToken,$.batchText,$.btnParseBatch,$.btnReadTokenMeta2].forEach(x=>x.disabled=true);
+      $.lockInfoBatch.classList.remove('hidden');
+      $.batchParsed.textContent = pairs.map((p,i)=>`${i+1}. ${p.to} | ${p.amountRaw} ${sym}`).join('\n');
+      setLog(`已锁定（批量 ${pairs.length} 笔）`);
+    }catch(e){ alert(e.message||e); }
+  });
+
+  // 预览（批量）
+  $.btnPreviewBatch.addEventListener('click', ()=>{
+    try{
+      const {account} = Wallet.get();
+      if(!account) throw new Error('请先连接钱包');
+      const pairs = State.locked? State.lockedPairs : (function(){ throw new Error('请先锁定'); })();
+      const isToken = State.lockedAsset==='ERC20';
+      const token = State.lockedToken;
+      const list = pairs.map(({to,amountBI})=>{
+        if(isToken){
+          return { from:account, to:token, value:'0x0', data: ERC20.encodeTransfer({to, amount:amountBI}) };
+        }else{
+          return { from:account, to, value:'0x'+amountBI.toString(16), data:'0x' };
+        }
+      });
+      showParams(list);
+    }catch(e){ alert(e.message||e); }
+  });
+
+  // 发送（批量，逐笔）
+  $.btnSendBatch.addEventListener('click', async ()=>{
+    try{
+      const {account} = Wallet.get();
+      if(!account) throw new Error('请先连接钱包');
+      if(!State.locked) throw new Error('请先锁定');
+      const isToken = State.lockedAsset==='ERC20';
+      const token = State.lockedToken;
+      const results = [];
+      for(let i=0;i<State.lockedPairs.length;i++){
+        const {to,amountBI} = State.lockedPairs[i];
+        const tx = isToken
+          ? {from:account,to:token,value:'0x0',data:ERC20.encodeTransfer({to, amount:amountBI})}
+          : {from:account,to,value:'0x'+amountBI.toString(16),data:'0x'};
+        showParams([tx]);
+        setLog(`第 ${i+1}/${State.lockedPairs.length} 笔提交中...`);
+        const hash = await Wallet.sendTransaction(tx);
+        results.push({index:i,hash});
+        setLog(`第 ${i+1} 笔已提交：${hash}`);
+      }
+      setLog(`批量完成，共 ${results.length} 笔。`);
+    }catch(e){ alert(e.message||e); setLog('批量失败：'+(e.message||e)); }
+  });
+
+  // 页面初始化
+  (function init(){ renderMeta(); })();
+  </script>
+</body>
+</html>
